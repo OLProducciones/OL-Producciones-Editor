@@ -1,4 +1,4 @@
-"""Modelo multipista de OL Producciones Editor (sin interfaz)."""
+"""Modelo multipista de ol producciones editor de audio (sin interfaz)."""
 import copy
 import json
 import os
