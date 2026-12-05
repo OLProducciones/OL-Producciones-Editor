@@ -1,6 +1,6 @@
 ﻿param([switch]$Elevado)
 Add-Type -AssemblyName System.Windows.Forms
-$Nombre = 'OL Producciones Editor'
+$Nombre = 'ol producciones editor de audio'
 $Dest = $PSScriptRoot
 $EsAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
 if (-not $Elevado) {
