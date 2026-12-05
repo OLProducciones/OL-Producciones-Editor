@@ -1,4 +1,4 @@
-"""OL Producciones Editor - editor de audio multipista accesible para Windows.
+"""ol producciones editor de audio - editor de audio multipista accesible para Windows.
 Funciona con NVDA, JAWS y Narrator. Todo se maneja con teclado y menús."""
 import os
 import time
@@ -31,8 +31,8 @@ else:
     except Exception:
         _SALIDA = None
 
-NOMBRE = "OL Producciones Editor"
-VERSION = "0.4"
+NOMBRE = "ol producciones editor de audio"
+VERSION = "0.4.1"
 T = E.tiempo_txt
 
 
@@ -44,6 +44,10 @@ def carpeta_datos():
         base = os.environ.get("APPDATA") or os.path.expanduser("~")
     d = os.path.join(base, NOMBRE)
     try:
+        viejo = os.path.join(base, "OL Producciones Editor")
+        if os.path.isdir(viejo) and not os.path.isdir(d) and os.path.normcase(viejo) != os.path.normcase(d):
+            import shutil
+            shutil.copytree(viejo, d)
         os.makedirs(d, exist_ok=True)
     except Exception:
         d = os.path.dirname(os.path.abspath(__file__))
@@ -369,7 +373,7 @@ class Ventana(wx.Frame):
         self.aplicar_tema()
         self.ver_pistas(0)
         self.lp.SetFocus()
-        self.decir("Bienvenido a %s. Control I para importar audio. F1 para ayuda." % NOMBRE)
+        self.decir("Bienvenido a %s, creado por Osvaldo Luis Ortiz Martínez. Control I para importar audio. F1 para ayuda." % NOMBRE)
 
     # ---------- utilidades ----------
     def decir(self, msg):
@@ -624,7 +628,7 @@ class Ventana(wx.Frame):
         menu("A&yuda", [
             ("&Teclas\tF1", self.ayuda),
             ("&Dónde estoy\tF2", self.donde),
-            ("&Acerca de", lambda e: self.aviso("%s versión %s" % (NOMBRE, VERSION)))])
+            ("&Acerca de", lambda e: self.aviso("%s, versión %s.\nCreado por Osvaldo Luis Ortiz Martínez." % (NOMBRE, VERSION)))])
         self.SetMenuBar(mb)
 
     # ---------- teclado global ----------
@@ -1272,8 +1276,8 @@ def _error_fatal(texto):
     try:
         import ctypes
         ctypes.windll.user32.MessageBoxW(
-            0, "OL Producciones Editor tuvo un error y se cerró.\n\n" + texto[-900:] +
-            "\n\nEl detalle está en el archivo " + ruta, "OL Producciones Editor", 0x10)
+            0, "ol producciones editor de audio tuvo un error y se cerró.\n\n" + texto[-900:] +
+            "\n\nEl detalle está en el archivo " + ruta, "ol producciones editor de audio", 0x10)
     except Exception:
         print(texto)
 
