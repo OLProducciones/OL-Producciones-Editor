@@ -1,9 +1,9 @@
-﻿# Instalador de OL Producciones Editor 0.4
+﻿# Instalador de ol producciones editor de audio 0.4
 param([string]$Dest = '', [switch]$Elevado)
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Windows.Forms
 Add-Type -AssemblyName Microsoft.VisualBasic
-$Nombre = 'OL Producciones Editor'
+$Nombre = 'ol producciones editor de audio'
 $Origen = $PSScriptRoot
 $Arq = (Get-Content (Join-Path $Origen 'arquitectura.txt') -Raw).Trim()
 $EsAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
@@ -92,8 +92,8 @@ try {
     $Reg = if ($Comun) { 'HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\OLProduccionesEditor' } else { 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\OLProduccionesEditor' }
     New-Item -Path $Reg -Force | Out-Null
     Set-ItemProperty $Reg DisplayName $Nombre
-    Set-ItemProperty $Reg DisplayVersion '0.4'
-    Set-ItemProperty $Reg Publisher 'OL Producciones'
+    Set-ItemProperty $Reg DisplayVersion '0.4.1'
+    Set-ItemProperty $Reg Publisher 'ol producciones'
     Set-ItemProperty $Reg InstallLocation $Dest
     Set-ItemProperty $Reg UninstallString ('powershell.exe -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File ' + (Ps1Arg $des))
     Registro 'Desinstalador registrado.'
