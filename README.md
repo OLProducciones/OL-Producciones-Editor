@@ -1,8 +1,10 @@
-# OL Producciones Editor
+# ol producciones editor de audio
 
-Editor de audio multipista accesible (NVDA, JAWS, Narrator, VoiceOver) y con interfaz visual (temas oscuro, claro y alto contraste, forma de onda, medidores). Hecho para radio y producción musical.
+Creado por Osvaldo Luis Ortiz Martínez (ol producciones: las letras O y L).
 
-Accessible multitrack audio editor (NVDA, JAWS, Narrator, VoiceOver) with a visual interface (dark, light and high-contrast themes, waveforms, level meters). Built for radio and music production.
+Editor de audio multipista accesible (NVDA, JAWS, Narrator, VoiceOver) y con interfaz visual (temas oscuro, claro y alto contraste, forma de onda, medidores). Para radio y producción musical.
+
+Accessible multitrack audio editor (NVDA, JAWS, Narrator, VoiceOver) with a visual interface (dark, light and high-contrast themes, waveforms, level meters). For radio and music production.
 
 ## Funciones / Features
 - Pistas y clips: dividir, mover, duplicar, fundidos, fundido cruzado, deshacer/rehacer, marcadores, grabar del micrófono.
@@ -15,9 +17,9 @@ Accessible multitrack audio editor (NVDA, JAWS, Narrator, VoiceOver) with a visu
 pip install -r src/requirements.txt
 python src/app.py
 ```
-Python 3.10+. `instalador-windows/` arma el .exe autoextraíble (7-Zip + Python portátil, ver `build.sh`, necesita carpeta `/tmp/pkg` con descargas). `instalador-mac/` es un script `.command`.
+Python 3.10+. `instalador-windows/` arma el .exe autoextraíble (7-Zip + Python portátil; ver `build.sh`). `instalador-mac/` es un script `.command`.
 
 ## Estado / Status
-Versión 0.4. No probado en un equipo Windows o Mac real por quien lo escribió; el motor de audio sí tiene pruebas manuales. Not tested on real Windows/Mac hardware yet.
+Versión oficial 0.4.1 / Official version 0.4.1. Aún no se ha probado en un equipo Windows o Mac real. Not yet tested on real Windows/Mac hardware. Windows SmartScreen puede avisar porque el instalador no está firmado. / Windows SmartScreen may warn because the installer is unsigned.
 
-Licencia: pendiente de elegir por el dueño. / License: to be chosen by the owner.
+Licencia: MIT (ver LICENSE). / License: MIT (see LICENSE).
