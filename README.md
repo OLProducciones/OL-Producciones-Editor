@@ -20,6 +20,6 @@ python src/app.py
 Python 3.10+. `instalador-windows/` arma el .exe autoextraíble (7-Zip + Python portátil; ver `build.sh`). `instalador-mac/` es un script `.command`.
 
 ## Estado / Status
-Versión oficial 0.4.1 / Official version 0.4.1. Aún no se ha probado en un equipo Windows o Mac real. Not yet tested on real Windows/Mac hardware. Windows SmartScreen puede avisar porque el instalador no está firmado. / Windows SmartScreen may warn because the installer is unsigned.
+Versión 0.4.3. Busca actualizaciones en GitHub al abrir (menú Ayuda, Buscar actualizaciones). No probado en un equipo Windows o Mac real todavía. Not tested on real Windows/Mac hardware yet.
 
-Licencia: MIT (ver LICENSE). / License: MIT (see LICENSE).
+Licencia / License: código cerrado, todos los derechos reservados. Ver LICENCIA.txt (términos de uso). Source-available only for viewing; see LICENCIA.txt.
