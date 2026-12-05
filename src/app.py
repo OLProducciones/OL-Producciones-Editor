@@ -13,6 +13,11 @@ except Exception:
     sd = None
 import sys
 import subprocess
+import threading
+import json
+import re
+import webbrowser
+import urllib.request
 
 _SALIDA = None
 if sys.platform == "darwin":
@@ -32,7 +37,8 @@ else:
         _SALIDA = None
 
 NOMBRE = "ol producciones editor de audio"
-VERSION = "0.4.1"
+VERSION = "0.4.3"
+REPO = "OLProducciones/OL-Producciones-Editor"
 T = E.tiempo_txt
 
 
@@ -373,6 +379,7 @@ class Ventana(wx.Frame):
         self.aplicar_tema()
         self.ver_pistas(0)
         self.lp.SetFocus()
+        wx.CallLater(3000, self.buscar_actualizacion, False)
         self.decir("Bienvenido a %s, creado por Osvaldo Luis Ortiz Martínez. Control I para importar audio. F1 para ayuda." % NOMBRE)
 
     # ---------- utilidades ----------
@@ -531,6 +538,57 @@ class Ventana(wx.Frame):
             return
         self.decir("Pico de la mezcla %.1f decibelios. Sonoridad aproximada %.1f LUFS." % (E.pico_db(m), E.lufs(m, self.pr.sr)))
 
+    def acerca(self, _=None):
+        ruta = os.path.join(os.path.dirname(os.path.abspath(__file__)), "LICENCIA.txt")
+        try:
+            lic = open(ruta, encoding="utf-8").read()
+        except Exception:
+            lic = "No se encontró el archivo LICENCIA.txt."
+        d = wx.Dialog(self, title="Acerca de " + NOMBRE, size=(700, 560), style=wx.DEFAULT_DIALOG_STYLE | wx.RESIZE_BORDER)
+        v = wx.BoxSizer(wx.VERTICAL)
+        v.Add(wx.StaticText(d, label="%s, versión %s. Creado por Osvaldo Luis Ortiz Martínez." % (NOMBRE, VERSION)), 0, wx.ALL, 8)
+        t = wx.TextCtrl(d, value=lic, style=wx.TE_MULTILINE | wx.TE_READONLY, name="Términos de licencia")
+        v.Add(t, 1, wx.EXPAND | wx.ALL, 8)
+        v.Add(d.CreateButtonSizer(wx.OK), 0, wx.ALL | wx.ALIGN_RIGHT, 8)
+        d.SetSizer(v)
+        t.SetFocus()
+        d.ShowModal()
+        d.Destroy()
+
+    # ---------- actualizaciones ----------
+    def buscar_actualizacion(self, manual=False):
+        def trabajo():
+            try:
+                req = urllib.request.Request(
+                    "https://api.github.com/repos/%s/releases/latest" % REPO,
+                    headers={"User-Agent": "ol-producciones-editor-de-audio", "Accept": "application/vnd.github+json"})
+                with urllib.request.urlopen(req, timeout=10) as r:
+                    d = json.loads(r.read().decode("utf-8"))
+                etiqueta = d.get("tag_name", "")
+                url = d.get("html_url", "https://github.com/%s/releases" % REPO)
+                nueva = tuple(int(x) for x in re.findall(r"\d+", etiqueta))
+                actual = tuple(int(x) for x in re.findall(r"\d+", VERSION))
+                wx.CallAfter(self.resultado_actualizacion, nueva, actual, etiqueta, url, manual, None)
+            except Exception as ex:
+                wx.CallAfter(self.resultado_actualizacion, None, None, "", "", manual, ex)
+        threading.Thread(target=trabajo, daemon=True).start()
+        if manual:
+            self.decir("Buscando actualizaciones.")
+
+    def resultado_actualizacion(self, nueva, actual, etiqueta, url, manual, error):
+        if error is not None or not nueva:
+            if manual:
+                self.aviso("No se pudo comprobar si hay una versión nueva. Revise su conexión a internet e intente otra vez.")
+            return
+        if nueva > actual:
+            r = wx.MessageBox("Hay una versión nueva: %s. Su versión es la %s. ¿Abrir la página de descarga ahora? "
+                              "Descargue el instalador y ejecútelo para actualizar." % (etiqueta, VERSION),
+                              "Actualización disponible", wx.YES_NO | wx.ICON_INFORMATION, self)
+            if r == wx.YES:
+                webbrowser.open(url)
+        elif manual:
+            self.aviso("Ya tiene la última versión, la %s." % VERSION)
+
     # ---------- menús ----------
     def _menus(self):
         mb = wx.MenuBar()
@@ -628,7 +686,8 @@ class Ventana(wx.Frame):
         menu("A&yuda", [
             ("&Teclas\tF1", self.ayuda),
             ("&Dónde estoy\tF2", self.donde),
-            ("&Acerca de", lambda e: self.aviso("%s, versión %s.\nCreado por Osvaldo Luis Ortiz Martínez." % (NOMBRE, VERSION)))])
+            ("&Buscar actualizaciones", lambda e: self.buscar_actualizacion(True)),
+            ("&Acerca de", self.acerca)])
         self.SetMenuBar(mb)
 
     # ---------- teclado global ----------
