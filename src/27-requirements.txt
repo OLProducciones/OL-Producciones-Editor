@@ -1,5 +1,0 @@
-wxPython
-numpy
-soundfile
-sounddevice
-accessible_output2
