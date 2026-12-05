@@ -1,0 +1,9 @@
+__pycache__/
+*.pyc
+*.exe
+*.zip
+*.7z
+build*/
+dist/
+.env
+*.log
