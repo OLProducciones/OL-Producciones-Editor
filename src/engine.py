@@ -1,4 +1,4 @@
-"""Motor de audio de OL Producciones Editor (sin interfaz)."""
+"""Motor de audio de ol producciones editor de audio (sin interfaz)."""
 import numpy as np
 
 
