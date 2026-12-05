@@ -14,6 +14,19 @@ function Ps1Arg($t) { '"' + $t + '"' }
 
 try {
     Registro "Inicio. Paquete de $Arq bits. Windows de 64 bits: $([Environment]::Is64BitOperatingSystem). Administrador: $EsAdmin"
+    $licTxt = Get-Content (Join-Path $Origen 'LICENCIA.txt') -Raw -Encoding UTF8
+    $lf = New-Object System.Windows.Forms.Form
+    $lf.Text = "$Nombre - Términos de licencia"; $lf.Width = 720; $lf.Height = 600; $lf.StartPosition = 'CenterScreen'
+    $tb = New-Object System.Windows.Forms.TextBox
+    $tb.Multiline = $true; $tb.ReadOnly = $true; $tb.ScrollBars = 'Vertical'; $tb.Text = $licTxt; $tb.AccessibleName = 'Términos de licencia'
+    $tb.Dock = 'Fill'; $tb.Select(0, 0)
+    $bp = New-Object System.Windows.Forms.FlowLayoutPanel; $bp.Dock = 'Bottom'; $bp.Height = 44; $bp.FlowDirection = 'RightToLeft'
+    $bc = New-Object System.Windows.Forms.Button; $bc.Text = 'Cancelar'; $bc.DialogResult = 'Cancel'
+    $ba = New-Object System.Windows.Forms.Button; $ba.Text = 'Aceptar y continuar'; $ba.DialogResult = 'OK'; $ba.AutoSize = $true
+    $bp.Controls.Add($bc); $bp.Controls.Add($ba)
+    $lf.Controls.Add($tb); $lf.Controls.Add($bp); $lf.AcceptButton = $ba; $lf.CancelButton = $bc
+    $lf.Add_Shown({ $tb.Select(0, 0); $tb.Focus() })
+    if ($lf.ShowDialog() -ne 'OK') { Aviso "Instalación cancelada. No se cambió nada." 'Information'; exit 0 }
     if ($Arq -eq '64' -and -not [Environment]::Is64BitOperatingSystem) {
         Aviso "Este instalador es de 64 bits y su Windows es de 32 bits. Use el instalador de 32 bits. No se instaló nada." 'Error'
         exit 1
@@ -92,7 +105,7 @@ try {
     $Reg = if ($Comun) { 'HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\OLProduccionesEditor' } else { 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\OLProduccionesEditor' }
     New-Item -Path $Reg -Force | Out-Null
     Set-ItemProperty $Reg DisplayName $Nombre
-    Set-ItemProperty $Reg DisplayVersion '0.4.1'
+    Set-ItemProperty $Reg DisplayVersion '0.4.3'
     Set-ItemProperty $Reg Publisher 'ol producciones'
     Set-ItemProperty $Reg InstallLocation $Dest
     Set-ItemProperty $Reg UninstallString ('powershell.exe -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File ' + (Ps1Arg $des))
