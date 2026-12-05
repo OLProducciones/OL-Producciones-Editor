@@ -30,13 +30,13 @@ cd $B
 7z a -t7z -mx=9 -md=64m -m0=lzma2 -ms=on pay.7z ./pay/* >/dev/null
 cat > cfg.txt <<'EOF'
 ;!@Install@!UTF-8!
-Title="OL Producciones Editor"
-BeginPrompt="Se va a instalar OL Producciones Editor. No necesita Python. Primero le preguntará en qué carpeta instalar. Pulse Sí para continuar."
-ExtractTitle="OL Producciones Editor"
-ExtractDialogText="Preparando la instalación de OL Producciones Editor, espere por favor."
+Title="ol producciones editor de audio"
+BeginPrompt="Se va a instalar ol producciones editor de audio. No necesita Python. Primero le preguntará en qué carpeta instalar. Pulse Sí para continuar."
+ExtractTitle="ol producciones editor de audio"
+ExtractDialogText="Preparando la instalación de ol producciones editor de audio, espere por favor."
 RunProgram="powershell.exe -NoProfile -ExecutionPolicy Bypass -File Instalar.ps1"
 ;!@InstallEnd@!
 EOF
-OUT="/downloads/OL-Producciones-Editor-Instalador-${ARCH}bits.exe"
+OUT="/downloads/ol-producciones-editor-de-audio-instalador-${ARCH}bits.exe"
 cat /tmp/pkg/full/7z.sfx cfg.txt pay.7z > "$OUT"
 ls -la "$OUT"
