@@ -37,7 +37,7 @@ else:
         _SALIDA = None
 
 NOMBRE = "ol producciones editor de audio"
-VERSION = "0.4.3"
+VERSION = "0.4.4"
 REPO = "OLProducciones/OL-Producciones-Editor"
 T = E.tiempo_txt
 
@@ -379,7 +379,11 @@ class Ventana(wx.Frame):
         self.aplicar_tema()
         self.ver_pistas(0)
         self.lp.SetFocus()
+        self.avisada = None
         wx.CallLater(3000, self.buscar_actualizacion, False)
+        self.timer_act = wx.Timer(self)
+        self.Bind(wx.EVT_TIMER, lambda e: self.buscar_actualizacion(False), self.timer_act)
+        self.timer_act.Start(90 * 60 * 1000)  # cada 90 minutos
         self.decir("Bienvenido a %s, creado por Osvaldo Luis Ortiz Martínez. Control I para importar audio. F1 para ayuda." % NOMBRE)
 
     # ---------- utilidades ----------
@@ -581,6 +585,9 @@ class Ventana(wx.Frame):
                 self.aviso("No se pudo comprobar si hay una versión nueva. Revise su conexión a internet e intente otra vez.")
             return
         if nueva > actual:
+            if not manual and self.avisada == nueva:
+                return
+            self.avisada = nueva
             r = wx.MessageBox("Hay una versión nueva: %s. Su versión es la %s. ¿Abrir la página de descarga ahora? "
                               "Descargue el instalador y ejecútelo para actualizar." % (etiqueta, VERSION),
                               "Actualización disponible", wx.YES_NO | wx.ICON_INFORMATION, self)
