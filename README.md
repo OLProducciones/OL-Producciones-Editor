@@ -20,6 +20,6 @@ python src/app.py
 Python 3.10+. `instalador-windows/` arma el .exe autoextraíble (7-Zip + Python portátil; ver `build.sh`). `instalador-mac/` es un script `.command`.
 
 ## Estado / Status
-Versión 0.4.3. Busca actualizaciones en GitHub al abrir (menú Ayuda, Buscar actualizaciones). No probado en un equipo Windows o Mac real todavía. Not tested on real Windows/Mac hardware yet.
+Versión 0.4.4. Busca actualizaciones cada 90 minutos. Busca actualizaciones en GitHub al abrir (menú Ayuda, Buscar actualizaciones). No probado en un equipo Windows o Mac real todavía. Not tested on real Windows/Mac hardware yet.
 
 Licencia / License: código cerrado, todos los derechos reservados. Ver LICENCIA.txt (términos de uso). Source-available only for viewing; see LICENCIA.txt.
