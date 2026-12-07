@@ -17,6 +17,7 @@ class Clip:
         self.fin_in = 0               # fundido entrada (muestras)
         self.fin_out = 0
         self.nombre = nombre
+        self.marcado = False
 
     @property
     def fin(self):
@@ -46,6 +47,8 @@ class Pista:
         self.pan = 0.0
         self.mute = False
         self.solo = False
+        self.armada = False
+        self.monitor = True
         self.fx = None            # nombre de preset M-Proces o None
         self.eq = (0.0, 0.0, 0.0)
 
@@ -63,6 +66,7 @@ class Proyecto:
         self.por_compas = 4
         self.marcadores = []      # (muestra, nombre)
         self.limite_master = -1.0
+        self.duck = dict(on=False, musica=None, red=-12.0, umbral=-40.0, ataque=30.0, lib=500.0)
         self._cache = None
         self.deshacer, self.rehacer = [], []
         self.modificado = False
@@ -169,16 +173,40 @@ class Proyecto:
             buf = E.panear(buf, p.pan)
         return buf
 
+    def pistas_musica(self):
+        """Conjunto de pistas que bajan con el auto duck; None si está apagado.
+        Las pistas que no son de música son la voz que activa la bajada."""
+        d = self.duck
+        if not d.get("on") or len(self.pistas) < 2:
+            return None
+        if d.get("musica") is not None:
+            return set(k for k in d["musica"] if 0 <= k < len(self.pistas))
+        voz = d.get("voz", 1)   # proyectos guardados con la versión anterior
+        return set(k for k in range(len(self.pistas)) if k != voz)
+
     def mezcla(self, master=True):
         if self._cache is not None and master:
             return self._cache
         n = self.largo()
         out = np.zeros((n, 2), dtype=np.float32)
         hay_solo = any(p.solo for p in self.pistas)
-        for p in self.pistas:
+        mus = self.pistas_musica()
+        g = None
+        if mus is not None and n:
+            voces = [p for k, p in enumerate(self.pistas) if k not in mus and not p.mute]
+            if voces and mus:
+                d = self.duck
+                v = np.zeros((n, 2), dtype=np.float32)
+                for p in voces:
+                    v += self.pista_audio(p, n)
+                g = E.duck_ganancia(v, self.sr, d["red"], d["umbral"], d["ataque"], d["lib"])
+        for i, p in enumerate(self.pistas):
             if p.mute or (hay_solo and not p.solo):
                 continue
-            out += self.pista_audio(p, n)
+            a = self.pista_audio(p, n)
+            if g is not None and i in mus:
+                a = a * g[:, None]
+            out += a
         if master and n:
             out = E.limitador(out, self.sr, self.limite_master)
             self._cache = out
@@ -201,7 +229,7 @@ class Proyecto:
                              fx=p.fx, eq=list(p.eq), clips=cl))
         with open(os.path.join(carpeta, "proyecto.json"), "w", encoding="utf-8") as f:
             json.dump(dict(sr=self.sr, bpm=self.bpm, pc=self.por_compas,
-                           marc=self.marcadores, pistas=meta), f, ensure_ascii=False, indent=1)
+                           marc=self.marcadores, pistas=meta, duck=self.duck), f, ensure_ascii=False, indent=1)
         self.modificado = False
 
     @staticmethod
@@ -211,6 +239,7 @@ class Proyecto:
         pr = Proyecto(m["sr"])
         pr.bpm, pr.por_compas = m["bpm"], m["pc"]
         pr.marcadores = [tuple(x) for x in m["marc"]]
+        pr.duck.update(m.get("duck", {}))
         fuentes, pr.pistas = {}, []
         for pm in m["pistas"]:
             p = Pista(pm["n"])

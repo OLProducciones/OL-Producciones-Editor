@@ -1,5 +1,46 @@
 """Motor de audio de ol producciones editor de audio (sin interfaz)."""
 import numpy as np
+import os, sys, ctypes
+
+_NATIVO = None
+
+
+def _cargar_nativo():
+    """Carga olengine.dll (o .so) si esta junto a la app; si no, se usa numpy."""
+    global _NATIVO
+    if _NATIVO is not None:
+        return _NATIVO or None
+    _NATIVO = False
+    try:
+        aqui = os.path.dirname(os.path.abspath(__file__))
+        nombre = "olengine.dll" if os.name == "nt" else "libolengine.so"
+        ruta = os.path.join(aqui, nombre)
+        if os.path.exists(ruta):
+            lib = ctypes.CDLL(ruta)
+            lib.ol_lfilter.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.c_void_p,
+                                       ctypes.c_int, ctypes.c_void_p, ctypes.c_long, ctypes.c_int]
+            lib.ol_lfilter.restype = None
+            _NATIVO = lib
+    except Exception:
+        _NATIVO = False
+    return _NATIVO or None
+
+
+def _lfilter_nativo(b, a, x):
+    lib = _cargar_nativo()
+    if lib is None or x.shape[0] == 0:
+        return None
+    try:
+        y = np.ascontiguousarray(x, dtype=np.float32).copy()
+        ch = 1 if y.ndim == 1 else y.shape[1]
+        bb = np.ascontiguousarray(b, dtype=np.float64)
+        aa = np.ascontiguousarray(a, dtype=np.float64)
+        lib.ol_lfilter(bb.ctypes.data, len(bb), aa.ctypes.data, len(aa),
+                       y.ctypes.data, y.shape[0], ch)
+        return y
+    except Exception:
+        return None
+
 
 
 def lfilter(b, a, x, axis=0):
@@ -7,6 +48,10 @@ def lfilter(b, a, x, axis=0):
     b = np.asarray(b, dtype=np.float64)
     a = np.asarray(a, dtype=np.float64)
     x = np.asarray(x)
+    if axis == 0 and x.ndim in (1, 2):
+        r = _lfilter_nativo(b, a, x)
+        if r is not None:
+            return r
     n = x.shape[0]
     L = min(max(n, 1), 262144)
     # respuesta al impulso por la recursión
@@ -81,15 +126,38 @@ def remuestrear(x, sr_origen, sr_destino):
     return x[i0] * (1 - f) + x[i1] * f
 
 
-def guardar(ruta, x, sr):
+MP3_NIVELES = {320: 0.0, 256: 0.2, 224: 0.3, 192: 0.4, 160: 0.5, 128: 0.65}
+
+
+def guardar(ruta, x, sr, kbps=320):
     x = np.clip(x, -1.0, 1.0)
     low = ruta.lower()
     if low.endswith(".mp3"):
-        sf.write(ruta, x, sr, format="MP3")
+        nivel = MP3_NIVELES.get(int(kbps), 0.0)
+        sf.write(ruta, x, sr, format="MP3", bitrate_mode="CONSTANT", compression_level=nivel)
     elif low.endswith(".flac"):
         sf.write(ruta, x, sr, subtype="PCM_24")
+    elif low.endswith(".ogg"):
+        sf.write(ruta, x, sr, format="OGG", subtype="VORBIS")
+    elif low.endswith(".aiff") or low.endswith(".aif"):
+        sf.write(ruta, x, sr, format="AIFF", subtype="PCM_16")
     else:
         sf.write(ruta, x, sr, subtype="PCM_16")
+
+
+def exportar_audio(x, sr_proyecto, ruta, sr_salida=44100, kbps=320, nivel=0):
+    """Aplica el nivel de salida (0 igual, 1 radio -16 LUFS, 2 streaming -14 LUFS, 3 pico -1 dB),
+    cambia la frecuencia si hace falta y guarda. Devuelve el audio guardado."""
+    if nivel == 1:
+        x = normalizar_lufs(x, sr_proyecto, -16)
+    elif nivel == 2:
+        x = normalizar_lufs(x, sr_proyecto, -14)
+    elif nivel == 3:
+        x = normalizar(x, -1.0)
+    if int(sr_salida) != int(sr_proyecto):
+        x = remuestrear(x, sr_proyecto, int(sr_salida))
+    guardar(ruta, x, int(sr_salida), kbps)
+    return x
 
 
 def pico_db(x):
@@ -244,14 +312,51 @@ def eco(x, sr, retardo_ms=300, repeticiones=3, mezcla=0.4):
     return salida
 
 
-def reverb(x, sr, mezcla=0.25):
-    cola = np.zeros((len(x) + sr, 2), dtype=np.float32)
-    cola[:len(x)] = x
-    rng = np.random.default_rng(1)
-    for ms, g in [(29, .5), (37, .45), (53, .4), (71, .35), (97, .3), (131, .25)]:
-        d = int(sr * ms / 1000)
-        cola[d:d + len(x)] += x * g * mezcla
-    return limitador(cola, sr, -1.0)
+def _conv_bloques(x, ir, bloque=1 << 17):
+    """Convolucion por bloques con FFT (suma y solapa). x e ir son 1D."""
+    n = len(x) + len(ir) - 1
+    nf = 1
+    while nf < bloque + len(ir):
+        nf *= 2
+    H = np.fft.rfft(ir, nf)
+    y = np.zeros(n, dtype=np.float64)
+    paso = nf - len(ir) + 1
+    for k in range(0, len(x), paso):
+        seg = x[k:k + paso]
+        r = np.fft.irfft(np.fft.rfft(seg, nf) * H, nf)
+        m = min(len(seg) + len(ir) - 1, n - k)
+        y[k:k + m] += r[:m]
+    return y
+
+
+def reverb(x, sr, mezcla=0.3, duracion=1.8, brillo=0.6, predelay_ms=20.0):
+    """Reverberacion por convolucion con una respuesta sintetica.
+    mezcla 0 a 1 (cuanta reverberacion se oye), duracion en segundos (hasta que baja 60 dB),
+    brillo 0 a 1 (0 es oscura, 1 es brillante), predelay_ms retardo antes de la cola."""
+    x = np.asarray(x, dtype=np.float64)
+    duracion = float(np.clip(duracion, 0.2, 8.0))
+    mezcla = float(np.clip(mezcla, 0.0, 1.0))
+    brillo = float(np.clip(brillo, 0.0, 1.0))
+    pre = int(sr * max(0.0, predelay_ms) / 1000)
+    nir = int(sr * duracion * 1.1)
+    t = np.arange(nir) / sr
+    fc = 800.0 + brillo * 9000.0
+    fr = np.fft.rfftfreq(nir, 1.0 / sr)
+    amort = 1.0 / (1.0 + (fr / fc) ** 2)
+    canales = []
+    for ch in range(x.shape[1]):
+        rng = np.random.default_rng(11 + ch)
+        ir = rng.standard_normal(nir) * np.exp(-6.9078 * t / duracion)
+        ir = np.fft.irfft(np.fft.rfft(ir) * amort, nir)
+        ir[:int(sr * 0.002)] *= np.linspace(0, 1, int(sr * 0.002))
+        ir /= np.sqrt(np.sum(ir ** 2)) + 1e-12
+        ir = np.concatenate([np.zeros(pre), ir])
+        canales.append(_conv_bloques(x[:, ch], ir))
+    wet = np.stack(canales, axis=1)
+    out = np.zeros_like(wet)
+    out[:len(x)] += x * (1.0 - 0.5 * mezcla)
+    out += wet * mezcla * 1.5
+    return limitador(out.astype(np.float32), sr, -1.0)
 
 
 # ---- Wipes (transiciones de radio) ----
@@ -324,7 +429,7 @@ def tiempo_txt(seg):
     seg = max(0.0, seg)
     m = int(seg // 60)
     s = seg - m * 60
-    return f"{m} minutos {s:0.1f} segundos" if m else f"{s:0.1f} segundos"
+    return f"{m} {'minuto' if m == 1 else 'minutos'} {s:0.1f} segundos" if m else f"{s:0.1f} segundos"
 
 
 def panear(x, pan):
@@ -387,3 +492,204 @@ def tono(sr, freq, dur):
     t = np.arange(int(sr * dur)) / sr
     s = (0.4 * np.sin(2 * np.pi * freq * t)).astype(np.float32)
     return np.stack([s, s], axis=1)
+
+
+def quitar_voz_principal(x, sr, fuerza=1.0, f_ini=150.0, f_fin=7500.0):
+    """Quita la voz principal (la que va al centro del estéreo) y deja lo que va a los lados,
+    como coros abiertos y guitarras. Los graves (bombo y bajo) se conservan.
+    Necesita audio estéreo. No es separación perfecta: ver LEEME."""
+    x = np.asarray(x, dtype=np.float64)
+    if x.ndim < 2 or x.shape[1] < 2:
+        raise ValueError("Esta función necesita audio estéreo; este clip es mono.")
+    if np.max(np.abs(x[:, 0] - x[:, 1])) < 1e-4:
+        raise ValueError("Este clip es mono (los dos canales son iguales): no hay forma de separar la voz.")
+    n = x.shape[0]
+    N, H = 4096, 1024
+    win = np.hanning(N + 1)[:N]
+    pad = np.zeros((N + (-(n + N) % H), 2))
+    xp = np.concatenate([np.zeros((N, 2)), x[:, :2], pad])
+    nf = (xp.shape[0] - N) // H + 1
+    idx = np.arange(N)[None, :] + H * np.arange(nf)[:, None]
+    L = np.fft.rfft(xp[:, 0][idx] * win, axis=1)
+    R = np.fft.rfft(xp[:, 1][idx] * win, axis=1)
+    eps = 1e-9
+    centro = 1.0 - np.abs(L - R) / (np.abs(L) + np.abs(R) + eps)
+    centro = np.clip(centro, 0.0, 1.0) ** 2
+    # suaviza en el tiempo para evitar sonido burbujeante
+    k = np.array([0.25, 0.5, 0.25])
+    cs = centro.copy()
+    cs[1:-1] = k[0] * centro[:-2] + k[1] * centro[1:-1] + k[2] * centro[2:]
+    fr = np.fft.rfftfreq(N, 1.0 / sr)
+    banda = np.clip(np.minimum((fr - f_ini * 0.7) / (f_ini * 0.6), (f_fin * 1.2 - fr) / (f_fin * 0.4)), 0, 1)
+    g = 1.0 - float(fuerza) * cs * banda[None, :]
+    g = np.clip(g, 0.0, 1.0)
+    out = np.zeros_like(xp)
+    ola = np.zeros(xp.shape[0])
+    for ch, S in ((0, L), (1, R)):
+        y = np.fft.irfft(S * g, n=N, axis=1) * win
+        for i in range(nf):
+            out[i * H:i * H + N, ch] += y[i]
+    for i in range(nf):
+        ola[i * H:i * H + N] += win ** 2
+    ola[ola < 1e-6] = 1.0
+    out = out / ola[:, None]
+    return out[N:N + n]
+
+
+# ---------- efectos extra (nivel estudio, sin modelos de IA) ----------
+def quitar_dc(x):
+    return x - np.mean(x, axis=0, keepdims=True)
+
+
+def puerta_ruido(x, sr, umbral_db=-45.0, ataque_ms=5.0, liberacion_ms=150.0):
+    """Puerta de ruido: baja el sonido cuando cae por debajo del umbral."""
+    x = np.asarray(x, dtype=np.float64)
+    nivel = np.max(np.abs(x), axis=1)
+    w = max(1, int(sr * 0.01))
+    nivel = np.convolve(nivel, np.ones(w) / w, mode="same")
+    abierto = (nivel > 10 ** (umbral_db / 20.0)).astype(np.float64)
+    g = _suavizar(abierto, sr, min(ataque_ms, liberacion_ms)) if False else abierto
+    a = np.exp(-1.0 / (sr * ataque_ms / 1000.0)); r = np.exp(-1.0 / (sr * liberacion_ms / 1000.0))
+    out = np.empty_like(g); y = 0.0
+    for i in range(len(g)):
+        c = a if g[i] > y else r
+        y = c * y + (1 - c) * g[i]
+        out[i] = y
+    return (x * out[:, None]).astype(np.float32)
+
+
+def de_esser(x, sr, db=6.0, f0=6500.0, limite=0.30):
+    """Reduce las eses fuertes (sibilancia) en voces: baja las frecuencias altas
+    cuando pesan mas del 30 % del nivel total en ese instante."""
+    x = np.asarray(x, dtype=np.float64)
+    alta = filtro(x, "hp", f0, sr).astype(np.float64)
+    w = max(1, int(sr * 0.005))
+    k = np.ones(w) / w
+    ea = np.convolve(np.max(np.abs(alta), axis=1), k, mode="same")
+    et = np.convolve(np.max(np.abs(x), axis=1), k, mode="same")
+    razon = ea / (et + 1e-9)
+    red = np.clip(limite / np.maximum(razon, 1e-9), 10 ** (-db / 20.0), 1.0)
+    red[et < 1e-4] = 1.0
+    return (x - alta + alta * red[:, None]).astype(np.float32)
+
+
+def _retardo_mod(x, sr, base_ms, prof_ms, hz, mezcla, realim=0.0):
+    x = np.asarray(x, dtype=np.float64)
+    n = x.shape[0]
+    t = np.arange(n) / sr
+    d = (base_ms + prof_ms * (0.5 + 0.5 * np.sin(2 * np.pi * hz * t))) * sr / 1000.0
+    pos = np.arange(n) - d
+    i0 = np.clip(np.floor(pos).astype(int), 0, n - 1); fr = (pos - np.floor(pos))[:, None]
+    i1 = np.clip(i0 + 1, 0, n - 1)
+    ret = x[i0] * (1 - fr) + x[i1] * fr
+    ret[pos < 0] = 0
+    return (x * (1 - mezcla * 0.5) + ret * mezcla).astype(np.float32)
+
+
+def chorus(x, sr, mezcla=0.5):
+    return _retardo_mod(x, sr, 18.0, 8.0, 0.8, mezcla)
+
+
+def flanger(x, sr, mezcla=0.6):
+    return _retardo_mod(x, sr, 1.0, 4.0, 0.25, mezcla)
+
+
+def cambiar_velocidad(x, sr, factor):
+    """Cambia velocidad y tono juntos (como un disco). factor 2 = el doble de rápido."""
+    x = np.asarray(x, dtype=np.float64)
+    n = int(len(x) / factor)
+    pos = np.arange(n) * factor
+    i0 = np.clip(pos.astype(int), 0, len(x) - 1); i1 = np.clip(i0 + 1, 0, len(x) - 1)
+    fr = (pos - np.floor(pos))[:, None]
+    return (x[i0] * (1 - fr) + x[i1] * fr).astype(np.float32)
+
+
+def estirar_tiempo(x, sr, factor):
+    """Cambia la duración sin cambiar el tono (WSOLA). factor 2 = el doble de largo."""
+    x = np.asarray(x, dtype=np.float64)
+    N = 2048; Hs = N // 2; Ha = Hs / factor
+    win = np.hanning(N)
+    nout = int(len(x) * factor) + N
+    out = np.zeros((nout, x.shape[1])); norm = np.zeros(nout)
+    ref = x.mean(axis=1)
+    pos_out = 0; pos_in = 0.0; prev = 0
+    tol = 256
+    while pos_out + N < nout and pos_in + N + tol < len(x):
+        c = int(pos_in)
+        if pos_out > 0:
+            tgt = ref[prev + Hs: prev + Hs + N]
+            best, bs = c, -1e18
+            for k in range(max(0, c - tol), min(len(x) - N, c + tol), 16):
+                seg = ref[k:k + N]
+                if len(seg) < N or len(tgt) < N:
+                    break
+                s = float(np.dot(seg[:512], tgt[:512]))
+                if s > bs:
+                    bs, best = s, k
+            c = best
+        out[pos_out:pos_out + N] += x[c:c + N] * win[:, None]
+        norm[pos_out:pos_out + N] += win
+        prev = c; pos_out += Hs; pos_in += Ha
+    norm[norm < 1e-6] = 1.0
+    res = out / norm[:, None]
+    return res[:pos_out + Hs - 0][: int(len(x) * factor)].astype(np.float32)
+
+
+def cambiar_tono(x, sr, semitonos):
+    """Cambia el tono sin cambiar la duración."""
+    f = 2.0 ** (semitonos / 12.0)
+    est = estirar_tiempo(x, sr, f)
+    r = cambiar_velocidad(est, sr, f)
+    n = len(x)
+    if len(r) < n:
+        r = np.concatenate([r, np.zeros((n - len(r), r.shape[1]), dtype=r.dtype)])
+    return r[:n]
+
+
+def ensanchar_estereo(x, sr, ancho=1.5):
+    x = np.asarray(x, dtype=np.float64)
+    m = (x[:, 0] + x[:, 1]) / 2; s = (x[:, 0] - x[:, 1]) / 2 * ancho
+    if float(np.max(np.abs(s))) < 1e-4 and len(x) > 1:
+        # audio mono: crea anchura con un retardo corto en el canal derecho
+        d = max(1, int(0.012 * 44100))
+        r = np.concatenate([np.zeros(d), m[:-d]]) if len(m) > d else m
+        return np.stack([m, 0.5 * m + 0.5 * r], 1).astype(np.float32)
+    return np.stack([m + s, m - s], 1).astype(np.float32)
+
+
+def intercambiar_canales(x):
+    return x[:, ::-1].copy()
+
+
+def duck_ganancia(voz, sr, red_db=-12.0, umbral_db=-40.0, ataque_ms=30.0, liberacion_ms=500.0):
+    """Ganancia (n,) para bajar la musica cuando la voz suena."""
+    rect = np.abs(voz).max(axis=1) if voz.ndim == 2 else np.abs(voz)
+    corto = _suavizar(rect, sr, 20.0)
+    # umbral seguro: si la voz es muy baja, se usa un umbral relativo a su nivel
+    pico = float(corto.max()) if len(corto) else 0.0
+    umbral = max(10 ** (-55.0 / 20.0), min(10 ** (umbral_db / 20.0), pico * 0.1))
+    act = (corto > umbral).astype(np.float32)
+    s_a = _suavizar(act, sr, ataque_ms)
+    s_r = _suavizar(act, sr, liberacion_ms)
+    mezcla = np.maximum(s_a, s_r)
+    fl = 10 ** (red_db / 20.0)
+    return (1.0 - mezcla * (1.0 - fl)).astype(np.float32)
+
+
+def separar_voces(x, sr, que, fuerza=1.0):
+    """Reparte un clip estereo en pistas. 'que' es una lista de: voz, musica, coros, bajo.
+    Sin IA: usa el centro del estereo. Devuelve {clave: audio (n,2)}."""
+    x = np.asarray(x, dtype=np.float32)
+    resto = quitar_voz_principal(x, sr, fuerza).astype(np.float32)
+    r = {}
+    if "voz" in que:
+        r["voz"] = (x - resto).astype(np.float32)
+    if "musica" in que:
+        r["musica"] = resto
+    if "coros" in que:
+        lado = ((x[:, 0] - x[:, 1]) * 0.5).astype(np.float32)
+        lado = filtro(filtro(lado, "hp", 150.0, sr), "lp", 7500.0, sr)
+        r["coros"] = np.stack([lado, lado], axis=1)
+    if "bajo" in que:
+        r["bajo"] = filtro(resto, "lp", 150.0, sr)
+    return r

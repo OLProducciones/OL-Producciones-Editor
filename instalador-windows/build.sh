@@ -1,6 +1,7 @@
 set -e
 ARCH=$1   # 64 | 32
 if [ "$ARCH" = 64 ]; then EMB=amd64; VC=x64; W=/tmp/pkg/w64; else EMB=win32; VC=x86; W=/tmp/pkg/w32; fi
+
 B=/tmp/build$ARCH; rm -rf $B; mkdir -p $B/pay/python $B/pay/app
 cd $B/pay
 7z x -y -opython /tmp/pkg/dl/python-3.12.8-embed-$EMB.zip >/dev/null
@@ -24,7 +25,8 @@ Lib\site-packages
 import site
 EOF
 cp /tmp/pkg/dll$VC/*.dll python/
-cp /downloads/OLProduccionesEditor/{app.py,engine.py,model.py,LEEME.txt,LICENCIA.txt} app/
+cp /downloads/OLProduccionesEditor/{app.py,engine.py,model.py,sf2.py,teclado.py,LEEME.txt,LICENCIA.txt} app/
+mkdir -p app/sonidos; cp /tmp/sf/GeneralUser-GS.sf2 /tmp/sf/LICENCIA-GeneralUser-GS.txt app/sonidos/
 cp -r /downloads/OLProduccionesEditor/wipes app/
 cp /tmp/pkg/inst/Instalar.ps1 /tmp/pkg/inst/Desinstalar.ps1 /downloads/OLProduccionesEditor/LICENCIA.txt .
 echo $ARCH > arquitectura.txt
@@ -33,12 +35,13 @@ cd $B
 cat > cfg.txt <<'EOF'
 ;!@Install@!UTF-8!
 Title="ol producciones editor de audio"
-BeginPrompt="Se va a instalar ol producciones editor de audio. No necesita Python. Primero le preguntará en qué carpeta instalar. Pulse Sí para continuar."
 ExtractTitle="ol producciones editor de audio"
 ExtractDialogText="Preparando la instalación de ol producciones editor de audio, espere por favor."
+Progress="no"
+GUIMode="2"
 RunProgram="powershell.exe -NoProfile -ExecutionPolicy Bypass -File Instalar.ps1"
 ;!@InstallEnd@!
 EOF
 OUT="/downloads/ol-producciones-editor-de-audio-instalador-${ARCH}bits.exe"
-cat /tmp/pkg/full/7z.sfx cfg.txt pay.7z > "$OUT"
+cat /tmp/pkg/full/7zSD.sfx cfg.txt pay.7z > "$OUT"
 ls -la "$OUT"
